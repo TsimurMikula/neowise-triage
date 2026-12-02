@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { classify as mockClassify } from "./mock-ai.mjs";
 
+const MODEL_TIMEOUT_MS = 300;
 const TOPICS = new Set(["delivery", "pricing", "other"]);
 const MANUAL_REVIEW = { status: "manual_review", topic: null, draft: null };
 
@@ -45,12 +46,33 @@ function parseModelOutput(raw) {
   return { topic: data.topic, draft: data.draft.trim() };
 }
 
+/**
+ * Вызывает модель не дольше timeoutMs. Сигнал отменяет запрос к модели,
+ * а гонка с таймером гарантирует ответ, даже если модель сигнал игнорирует.
+ */
+async function classifyWithTimeout(classify, text, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`модель не ответила за ${timeoutMs} мс`);
+      controller.abort(error);
+      reject(error);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([classify(text, { signal: controller.signal }), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createApp({ classify = mockClassify, log = console.warn } = {}) {
   async function handleTriage(request, response) {
     const text = await readText(request);
     if (text === null) return json(response, 400, { status: "invalid_input" });
     try {
-      const result = parseModelOutput(await classify(text));
+      const result = parseModelOutput(await classifyWithTimeout(classify, text, MODEL_TIMEOUT_MS));
       return json(response, 200, { status: "ready", ...result });
     } catch (error) {
       log(`[triage] manual_review: ${error.message}`);

@@ -55,7 +55,7 @@ describe("POST /api/triage", () => {
     });
   }
 
-  for (const label of ["[error]", "[bad-json]", "[bad-topic]", "[empty-draft]"]) {
+  for (const label of ["[error]", "[bad-json]", "[bad-topic]", "[empty-draft]", "[timeout]"]) {
     it(`переводит заявку в ручной разбор при сбое модели ${label}`, async () => {
       const response = await postText(url, `Сколько стоит доставка? ${label}`);
       assert.equal(response.status, 200);
@@ -66,4 +66,44 @@ describe("POST /api/triage", () => {
       });
     });
   }
+
+  it("не ждёт модель дольше ~300 мс при [timeout]", async () => {
+    const startedAt = performance.now();
+    const response = await postText(url, "Где мой заказ? [timeout]");
+    const elapsed = performance.now() - startedAt;
+    assert.deepEqual(await response.json(), {
+      status: "manual_review",
+      topic: null,
+      draft: null,
+    });
+    // Имитатор отвечает через 1200 мс; ответ должен прийти по таймауту.
+    assert.ok(elapsed >= 250 && elapsed < 900, `ответ пришёл через ${Math.round(elapsed)} мс`);
+  });
+});
+
+describe("POST /api/triage с моделью, которая игнорирует отмену", () => {
+  let server;
+  let url;
+  let signal;
+  const logs = [];
+  before(async () => {
+    ({ server, url } = await startServer({
+      classify: (_text, options) => {
+        signal = options.signal;
+        return new Promise(() => {}); // никогда не отвечает
+      },
+      log: (message) => logs.push(message),
+    }));
+  });
+  after(() => server.close());
+
+  it("всё равно отвечает manual_review по таймауту, отменяет запрос и пишет причину в лог", async () => {
+    const startedAt = performance.now();
+    const response = await postText(url, "Когда доставка?");
+    const elapsed = performance.now() - startedAt;
+    assert.equal((await response.json()).status, "manual_review");
+    assert.ok(elapsed >= 250 && elapsed < 900, `ответ пришёл через ${Math.round(elapsed)} мс`);
+    assert.equal(signal.aborted, true);
+    assert.equal(logs.length, 1);
+  });
 });
