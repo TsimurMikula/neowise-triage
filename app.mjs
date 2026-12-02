@@ -3,13 +3,17 @@ import { readFile } from "node:fs/promises";
 import { classify as mockClassify } from "./mock-ai.mjs";
 
 const MODEL_TIMEOUT_MS = 300;
+const MAX_BODY_BYTES = 64 * 1024;
 const TOPICS = new Set(["delivery", "pricing", "other"]);
 const MANUAL_REVIEW = { status: "manual_review", topic: null, draft: null };
 
-const read = (name) => readFile(new URL(name, import.meta.url));
+const readStatic = (name) => readFile(new URL(name, import.meta.url));
 const STATIC_FILES = {
-  "/": { type: "text/html; charset=utf-8", body: await read("./index.html") },
-  "/triage-view.mjs": { type: "text/javascript; charset=utf-8", body: await read("./triage-view.mjs") },
+  "/": { type: "text/html; charset=utf-8", body: await readStatic("./index.html") },
+  "/triage-view.mjs": {
+    type: "text/javascript; charset=utf-8",
+    body: await readStatic("./triage-view.mjs"),
+  },
 };
 
 function json(response, status, body) {
@@ -20,7 +24,12 @@ function json(response, status, body) {
 /** Текст заявки из тела запроса или null, если ввод некорректный. */
 async function readText(request) {
   const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk); // лишнее дочитываем, но не храним
+  }
+  if (size > MAX_BODY_BYTES) return null;
   let body;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -43,7 +52,7 @@ function parseModelOutput(raw) {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("ответ модели не JSON-объект");
   }
-  if (!TOPICS.has(data.topic)) throw new Error(`недопустимая тема: ${JSON.stringify(data.topic)}`);
+  if (!TOPICS.has(data.topic)) throw new Error("тема не из списка");
   if (typeof data.draft !== "string" || data.draft.trim() === "") {
     throw new Error("пустой черновик");
   }

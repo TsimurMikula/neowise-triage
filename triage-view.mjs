@@ -14,20 +14,20 @@ const MESSAGES = {
   unexpected: "Сервер вернул неожиданный ответ. Попробуйте ещё раз или разберите заявку вручную.",
 };
 
-function show(requestId, kind, { topic = null, draft = null, busy = false } = {}) {
+function screenState(requestId, kind, { topic = null, draft = null, busy = false } = {}) {
   return { requestId, busy, kind, message: MESSAGES[kind], topic, draft };
 }
 
-export const initialScreen = Object.freeze(show(0, "idle"));
+export const initialScreen = Object.freeze(screenState(0, "idle"));
 
 /** Новый запрос: прежний результат убирается с экрана, отправка блокируется. */
 export function startRequest(screen) {
-  return show(screen.requestId + 1, "loading", { busy: true });
+  return screenState(screen.requestId + 1, "loading", { busy: true });
 }
 
 /** Пустой ввод: запрос не отправляется, ответ на прежний запрос больше не нужен. */
 export function rejectEmptyInput(screen) {
-  return show(screen.requestId + 1, "invalid_input");
+  return screenState(screen.requestId + 1, "invalid_input");
 }
 
 /** Ответ API на запрос requestId. Ответы на устаревшие запросы игнорируются. */
@@ -36,17 +36,17 @@ export function receiveReply(screen, requestId, httpStatus, body) {
 
   const status = body?.status;
   if (httpStatus === 200 && status === "ready" && isUsableResult(body)) {
-    return show(requestId, "ready", { topic: TOPIC_LABELS[body.topic], draft: body.draft });
+    return screenState(requestId, "ready", { topic: TOPIC_LABELS[body.topic], draft: body.draft });
   }
-  if (httpStatus === 200 && status === "manual_review") return show(requestId, "manual_review");
-  if (httpStatus === 400 && status === "invalid_input") return show(requestId, "invalid_input");
-  return show(requestId, "unexpected");
+  if (httpStatus === 200 && status === "manual_review") return screenState(requestId, "manual_review");
+  if (httpStatus === 400 && status === "invalid_input") return screenState(requestId, "invalid_input");
+  return screenState(requestId, "unexpected");
 }
 
 /** Запрос requestId не дошёл до сервера. */
 export function receiveNetworkError(screen, requestId) {
   if (requestId !== screen.requestId) return screen;
-  return show(requestId, "network_error");
+  return screenState(requestId, "network_error");
 }
 
 function isUsableResult({ topic, draft }) {
