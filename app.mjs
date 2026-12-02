@@ -6,7 +6,11 @@ const MODEL_TIMEOUT_MS = 300;
 const TOPICS = new Set(["delivery", "pricing", "other"]);
 const MANUAL_REVIEW = { status: "manual_review", topic: null, draft: null };
 
-const html = await readFile(new URL("./index.html", import.meta.url));
+const read = (name) => readFile(new URL(name, import.meta.url));
+const STATIC_FILES = {
+  "/": { type: "text/html; charset=utf-8", body: await read("./index.html") },
+  "/triage-view.mjs": { type: "text/javascript; charset=utf-8", body: await read("./triage-view.mjs") },
+};
 
 function json(response, status, body) {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -81,9 +85,10 @@ export function createApp({ classify = mockClassify, log = console.warn } = {}) 
   }
 
   return createServer(async (request, response) => {
-    if (request.method === "GET" && request.url === "/") {
-      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      response.end(html);
+    const file = request.method === "GET" && STATIC_FILES[request.url];
+    if (file) {
+      response.writeHead(200, { "Content-Type": file.type });
+      response.end(file.body);
       return;
     }
     if (request.method !== "POST" || request.url !== "/api/triage") {

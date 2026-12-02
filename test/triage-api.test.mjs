@@ -81,6 +81,24 @@ describe("POST /api/triage", () => {
   });
 });
 
+describe("статика страницы", () => {
+  let server;
+  let url;
+  before(async () => ({ server, url } = await startServer()));
+  after(() => server.close());
+
+  it("отдаёт страницу и модуль экрана с подходящими типами", async () => {
+    const page = await fetch(`${url}/`);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-type"), /^text\/html/);
+
+    const view = await fetch(`${url}/triage-view.mjs`);
+    assert.equal(view.status, 200);
+    assert.match(view.headers.get("content-type"), /^text\/javascript/);
+    assert.match(await view.text(), /export function receiveReply/);
+  });
+});
+
 describe("POST /api/triage с моделью, которая игнорирует отмену", () => {
   let server;
   let url;
