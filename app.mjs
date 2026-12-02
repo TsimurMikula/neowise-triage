@@ -9,11 +9,24 @@ function json(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+/** Текст заявки из тела запроса или null, если ввод некорректный. */
+async function readText(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return null;
+  }
+  const text = body?.text;
+  return typeof text === "string" && text.trim() !== "" ? text.trim() : null;
+}
+
 export function createApp({ classify = mockClassify } = {}) {
   async function handleTriage(request, response) {
-    const chunks = [];
-    for await (const chunk of request) chunks.push(chunk);
-    const { text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const text = await readText(request);
+    if (text === null) return json(response, 400, { status: "invalid_input" });
     const result = JSON.parse(await classify(text));
     return json(response, 200, { status: "ready", ...result });
   }

@@ -36,4 +36,24 @@ describe("POST /api/triage", () => {
     assert.equal(typeof body.draft, "string");
     assert.ok(body.draft.trim().length > 0);
   });
+
+  const invalidBodies = {
+    "пустая строка": JSON.stringify({ text: "" }),
+    "строка из пробелов": JSON.stringify({ text: " \n\t " }),
+    "нет поля text": JSON.stringify({}),
+    "text — число": JSON.stringify({ text: 42 }),
+    "text — массив": JSON.stringify({ text: ["Где заказ?"] }),
+    "битый JSON": '{"text": "Где заказ?"',
+    "тело null": "null",
+    "тело — массив": JSON.stringify([{ text: "Где заказ?" }]),
+    "пустое тело": "",
+  };
+
+  for (const [name, body] of Object.entries(invalidBodies)) {
+    it(`отвечает 400 invalid_input: ${name}`, async () => {
+      const response = await postRaw(url, body);
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { status: "invalid_input" });
+    });
+  }
 });
