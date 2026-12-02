@@ -2,8 +2,6 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../app.mjs";
 
-const TOPICS = ["delivery", "pricing", "other"];
-
 async function startServer(options = {}) {
   const server = createApp({ log: () => {}, ...options });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -54,6 +52,18 @@ describe("POST /api/triage", () => {
       const response = await postRaw(url, body);
       assert.equal(response.status, 400);
       assert.deepEqual(await response.json(), { status: "invalid_input" });
+    });
+  }
+
+  for (const label of ["[error]", "[bad-json]", "[bad-topic]", "[empty-draft]"]) {
+    it(`переводит заявку в ручной разбор при сбое модели ${label}`, async () => {
+      const response = await postText(url, `Сколько стоит доставка? ${label}`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        status: "manual_review",
+        topic: null,
+        draft: null,
+      });
     });
   }
 });

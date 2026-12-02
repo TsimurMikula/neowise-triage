@@ -2,6 +2,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { classify as mockClassify } from "./mock-ai.mjs";
 
+const TOPICS = new Set(["delivery", "pricing", "other"]);
+const MANUAL_REVIEW = { status: "manual_review", topic: null, draft: null };
+
 const html = await readFile(new URL("./index.html", import.meta.url));
 
 function json(response, status, body) {
@@ -23,12 +26,36 @@ async function readText(request) {
   return typeof text === "string" && text.trim() !== "" ? text.trim() : null;
 }
 
-export function createApp({ classify = mockClassify } = {}) {
+/** Проверяет сырой ответ модели. Бросает ошибку с причиной, если ответ не подходит. */
+function parseModelOutput(raw) {
+  if (typeof raw !== "string") throw new Error("ответ модели не строка");
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("ответ модели не JSON");
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("ответ модели не JSON-объект");
+  }
+  if (!TOPICS.has(data.topic)) throw new Error(`недопустимая тема: ${JSON.stringify(data.topic)}`);
+  if (typeof data.draft !== "string" || data.draft.trim() === "") {
+    throw new Error("пустой черновик");
+  }
+  return { topic: data.topic, draft: data.draft.trim() };
+}
+
+export function createApp({ classify = mockClassify, log = console.warn } = {}) {
   async function handleTriage(request, response) {
     const text = await readText(request);
     if (text === null) return json(response, 400, { status: "invalid_input" });
-    const result = JSON.parse(await classify(text));
-    return json(response, 200, { status: "ready", ...result });
+    try {
+      const result = parseModelOutput(await classify(text));
+      return json(response, 200, { status: "ready", ...result });
+    } catch (error) {
+      log(`[triage] manual_review: ${error.message}`);
+      return json(response, 200, MANUAL_REVIEW);
+    }
   }
 
   return createServer(async (request, response) => {
